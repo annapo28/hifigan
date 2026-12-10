@@ -3,7 +3,7 @@ import torch
 
 def collate_fn(dataset_items: list[dict]):
     """
-    Collate and pad fields in the dataset items.
+    Stack fixed-length audio segments and mel spectrograms.
     Converts individual items into a batch.
 
     Args:
@@ -14,12 +14,8 @@ def collate_fn(dataset_items: list[dict]):
             of the tensors.
     """
 
-    result_batch = {}
-
-    # example of collate_fn
-    result_batch["data_object"] = torch.vstack(
-        [elem["data_object"] for elem in dataset_items]
-    )
-    result_batch["labels"] = torch.tensor([elem["labels"] for elem in dataset_items])
-
-    return result_batch
+    return {
+        "audio": torch.stack([item["audio"] for item in dataset_items]),
+        "mel": torch.stack([item["mel"] for item in dataset_items]),
+        "audio_path": [item["audio_path"] for item in dataset_items],
+    }

@@ -2,7 +2,9 @@ import logging
 import random
 from typing import List
 
+import soundfile as sf
 import torch
+from torch.nn import functional as F
 from torch.utils.data import Dataset
 
 logger = logging.getLogger(__name__)
@@ -18,13 +20,19 @@ class BaseDataset(Dataset):
     """
 
     def __init__(
-        self, index, limit=None, shuffle_index=False, instance_transforms=None
+        self,
+        index,
+        limit=None,
+        shuffle_index=False,
+        instance_transforms=None,
+        segment_size=8192,
+        random_crop=True,
     ):
         """
         Args:
             index (list[dict]): list, containing dict for each element of
                 the dataset. The dict has required metadata information,
-                such as label and object path.
+                such as the audio path.
             limit (int | None): if not None, limit the total number of elements
                 in the dataset to 'limit' elements.
             shuffle_index (bool): if True, shuffle the index. Uses python
@@ -32,6 +40,8 @@ class BaseDataset(Dataset):
             instance_transforms (dict[Callable] | None): transforms that
                 should be applied on the instance. Depend on the
                 tensor name.
+            segment_size (int): number of audio samples in a segment.
+            random_crop (bool): use a random segment instead of the beginning.
         """
         self._assert_index_is_valid(index)
 
@@ -39,6 +49,15 @@ class BaseDataset(Dataset):
         self._index: List[dict] = index
 
         self.instance_transforms = instance_transforms
+        self.segment_size = segment_size
+        self.random_crop = random_crop
+        mel = self.instance_transforms["get_spectrogram"].mel_spectrogram
+        self.hop_length = mel.hop_length
+        self.target_sr = mel.sample_rate
+        if segment_size <= mel.n_fft // 2 or segment_size % self.hop_length:
+            raise ValueError(
+                "segment_size must exceed n_fft / 2 and be divisible by hop_length"
+            )
 
     def __getitem__(self, ind):
         """
@@ -56,11 +75,17 @@ class BaseDataset(Dataset):
                 (a single dataset element).
         """
         data_dict = self._index[ind]
-        data_path = data_dict["path"]
-        data_object = self.load_object(data_path)
-        data_label = data_dict["label"]
-
-        instance_data = {"data_object": data_object, "labels": data_label}
+        audio_path = data_dict["path"]
+        audio = self.load_audio(audio_path)
+        if audio.shape[-1] < self.segment_size:
+            audio = F.pad(audio, (0, self.segment_size - audio.shape[-1]))
+        max_start = (audio.shape[-1] - self.segment_size) // self.hop_length
+        start = torch.randint(max_start + 1, ()).item() if self.random_crop else 0
+        start *= self.hop_length
+        audio = audio[:, start : start + self.segment_size]
+        mel = self.get_spectrogram(audio).squeeze(0)
+        mel = mel[:, : self.segment_size // self.hop_length]
+        instance_data = {"audio": audio, "mel": mel, "audio_path": audio_path}
         instance_data = self.preprocess_data(instance_data)
 
         return instance_data
@@ -71,17 +96,28 @@ class BaseDataset(Dataset):
         """
         return len(self._index)
 
-    def load_object(self, path):
+    def load_audio(self, path):
         """
-        Load object from disk.
+        Load mono audio from disk.
 
         Args:
-            path (str): path to the object.
+            path (str): path to the audio file.
         Returns:
-            data_object (Tensor):
+            audio (Tensor): waveform with shape [1, T].
         """
-        data_object = torch.load(path)
-        return data_object
+        audio, sr = sf.read(path, dtype="float32")
+        if sr != self.target_sr or audio.ndim != 1:
+            raise ValueError(f"Expected mono audio at {self.target_sr} Hz: {path}")
+        return torch.from_numpy(audio).unsqueeze(0)
+
+    def get_spectrogram(self, audio):
+        """
+        Args:
+            audio (Tensor): waveform with shape [1, T].
+        Returns:
+            spectrogram (Tensor): mel spectrogram with shape [1, n_mels, frames].
+        """
+        return self.instance_transforms["get_spectrogram"](audio)
 
     def preprocess_data(self, instance_data):
         """
@@ -99,6 +135,8 @@ class BaseDataset(Dataset):
         """
         if self.instance_transforms is not None:
             for transform_name in self.instance_transforms.keys():
+                if transform_name == "get_spectrogram":
+                    continue
                 instance_data[transform_name] = self.instance_transforms[
                     transform_name
                 ](instance_data[transform_name])
@@ -141,10 +179,6 @@ class BaseDataset(Dataset):
         for entry in index:
             assert "path" in entry, (
                 "Each dataset item should include field 'path'" " - path to audio file."
-            )
-            assert "label" in entry, (
-                "Each dataset item should include field 'label'"
-                " - object ground-truth label."
             )
 
     @staticmethod

@@ -27,6 +27,10 @@ class BaseTrainer:
         dataloaders,
         logger,
         writer,
+        discriminator,
+        optimizer_d,
+        lr_scheduler_d,
+        mel_transform,
         epoch_len=None,
         skip_oom=True,
         batch_transforms=None,
@@ -47,6 +51,10 @@ class BaseTrainer:
                 sets of data.
             logger (Logger): logger that logs output.
             writer (WandBWriter | CometMLWriter): experiment tracker.
+            discriminator (nn.ModuleList): MPD and MSD.
+            optimizer_d (Optimizer): optimizer for the discriminators.
+            lr_scheduler_d (LRScheduler): discriminator learning rate scheduler.
+            mel_transform (nn.Module): shared audio-to-mel transform.
             epoch_len (int | None): number of steps in each epoch for
                 iteration-based training. If None, use epoch-based
                 training (len(dataloader)).
@@ -70,6 +78,10 @@ class BaseTrainer:
         self.criterion = criterion
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
+        self.discriminator = discriminator
+        self.optimizer_d = optimizer_d
+        self.lr_scheduler_d = lr_scheduler_d
+        self.mel_transform = mel_transform
         self.batch_transforms = batch_transforms
 
         # define dataloaders
@@ -199,6 +211,7 @@ class BaseTrainer:
         """
         self.is_train = True
         self.model.train()
+        self.discriminator.train()
         self.train_metrics.reset()
         self.writer.set_step((epoch - 1) * self.epoch_len)
         self.writer.add_scalar("epoch", epoch)
@@ -231,6 +244,9 @@ class BaseTrainer:
                 self.writer.add_scalar(
                     "learning rate", self.lr_scheduler.get_last_lr()[0]
                 )
+                self.writer.add_scalar(
+                    "learning rate D", self.lr_scheduler_d.get_last_lr()[0]
+                )
                 self._log_scalars(self.train_metrics)
                 self._log_batch(batch_idx, batch)
                 # we don't want to reset train metrics at the start of every epoch
@@ -247,6 +263,8 @@ class BaseTrainer:
             val_logs = self._evaluation_epoch(epoch, part, dataloader)
             logs.update(**{f"{part}_{name}": value for name, value in val_logs.items()})
 
+        self.lr_scheduler.step()
+        self.lr_scheduler_d.step()
         return logs
 
     def _evaluation_epoch(self, epoch, part, dataloader):
@@ -262,6 +280,7 @@ class BaseTrainer:
         """
         self.is_train = False
         self.model.eval()
+        self.discriminator.eval()
         self.evaluation_metrics.reset()
         with torch.no_grad():
             for batch_idx, batch in tqdm(
@@ -467,8 +486,11 @@ class BaseTrainer:
             "arch": arch,
             "epoch": epoch,
             "state_dict": self.model.state_dict(),
+            "discriminator": self.discriminator.state_dict(),
             "optimizer": self.optimizer.state_dict(),
+            "optimizer_d": self.optimizer_d.state_dict(),
             "lr_scheduler": self.lr_scheduler.state_dict(),
+            "lr_scheduler_d": self.lr_scheduler_d.state_dict(),
             "monitor_best": self.mnt_best,
             "config": self.config,
         }
@@ -510,10 +532,12 @@ class BaseTrainer:
                 "of the checkpoint. This may yield an exception when state_dict is loaded."
             )
         self.model.load_state_dict(checkpoint["state_dict"])
+        self.discriminator.load_state_dict(checkpoint["discriminator"])
 
         # load optimizer state from checkpoint only when optimizer type is not changed.
         if (
             checkpoint["config"]["optimizer"] != self.config["optimizer"]
+            or checkpoint["config"]["optimizer_d"] != self.config["optimizer_d"]
             or checkpoint["config"]["lr_scheduler"] != self.config["lr_scheduler"]
         ):
             self.logger.warning(
@@ -523,7 +547,9 @@ class BaseTrainer:
             )
         else:
             self.optimizer.load_state_dict(checkpoint["optimizer"])
+            self.optimizer_d.load_state_dict(checkpoint["optimizer_d"])
             self.lr_scheduler.load_state_dict(checkpoint["lr_scheduler"])
+            self.lr_scheduler_d.load_state_dict(checkpoint["lr_scheduler_d"])
 
         self.logger.info(
             f"Checkpoint loaded. Resume training from epoch {self.start_epoch}"

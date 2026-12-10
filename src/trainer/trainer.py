@@ -1,3 +1,5 @@
+import torch
+
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
 
@@ -11,9 +13,6 @@ class Trainer(BaseTrainer):
         """
         Run batch through the model, compute metrics, compute loss,
         and do training step (during training stage).
-
-        The function expects that criterion aggregates all losses
-        (if there are many) into a single one defined in the 'loss' key.
 
         Args:
             batch (dict): dict-based batch containing the data from
@@ -33,19 +32,37 @@ class Trainer(BaseTrainer):
         if self.is_train:
             metric_funcs = self.metrics["train"]
             self.optimizer.zero_grad()
+            self.optimizer_d.zero_grad()
 
         outputs = self.model(**batch)
         batch.update(outputs)
 
-        all_losses = self.criterion(**batch)
-        batch.update(all_losses)
+        # HiFi-GAN, Section 2.1: "The generator and discriminators are trained
+        # adversarially"
+        real_outputs = self._discriminate(batch["audio"])
+        fake_outputs = self._discriminate(batch["audio_pred"].detach())
+        batch.update(self.criterion.discriminator(real_outputs, fake_outputs))
 
         if self.is_train:
-            batch["loss"].backward()  # sum of all losses is always called loss
-            self._clip_grad_norm()
-            self.optimizer.step()
-            if self.lr_scheduler is not None:
-                self.lr_scheduler.step()
+            batch["discriminator_loss"].backward()
+            self.optimizer_d.step()
+            self.optimizer_d.zero_grad(set_to_none=True)
+
+        self.discriminator.requires_grad_(False)
+        try:
+            with torch.no_grad():
+                real_outputs = self._discriminate(batch["audio"])
+                batch["mel_target"] = self.mel_transform(batch["audio"].squeeze(1))
+            fake_outputs = self._discriminate(batch["audio_pred"])
+            batch["mel_pred"] = self.mel_transform(batch["audio_pred"].squeeze(1))
+            batch.update(self.criterion(real_outputs, fake_outputs, **batch))
+
+            if self.is_train:
+                batch["loss"].backward()
+                self._clip_grad_norm()
+                self.optimizer.step()
+        finally:
+            self.discriminator.requires_grad_(True)
 
         # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
@@ -54,6 +71,9 @@ class Trainer(BaseTrainer):
         for met in metric_funcs:
             metrics.update(met.name, met(**batch))
         return batch
+
+    def _discriminate(self, audio):
+        return [output for model in self.discriminator for output in model(audio)]
 
     def _log_batch(self, batch_idx, batch, mode="train"):
         """
@@ -67,13 +87,12 @@ class Trainer(BaseTrainer):
             mode (str): train or inference. Defines which logging
                 rules to apply.
         """
-        # method to log data from you batch
-        # such as audio, text or images, for example
-
-        # logging scheme might be different for different partitions
-        if mode == "train":  # the method is called only every self.log_step steps
-            # Log Stuff
-            pass
-        else:
-            # Log Stuff
-            pass
+        sample_rate = self.mel_transform.mel_spectrogram.sample_rate
+        self.writer.add_audio("audio", batch["audio"][0], sample_rate=sample_rate)
+        self.writer.add_audio(
+            "audio_pred", batch["audio_pred"][0], sample_rate=sample_rate
+        )
+        self.writer.add_image(
+            "mel_target", batch["mel_target"][0].detach().cpu().numpy()
+        )
+        self.writer.add_image("mel_pred", batch["mel_pred"][0].detach().cpu().numpy())

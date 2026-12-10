@@ -39,6 +39,12 @@ def main(config):
 
     # build model architecture, then print to console
     model = instantiate(config.model).to(device)
+    discriminator = torch.nn.ModuleList(
+        [instantiate(cfg) for cfg in config.discriminator.values()]
+    ).to(device)
+    mel_transform = instantiate(
+        config.transforms.instance_transforms.train.get_spectrogram
+    ).to(device)
     logger.info(model)
 
     # get function handles of loss and metrics
@@ -49,6 +55,8 @@ def main(config):
     trainable_params = filter(lambda p: p.requires_grad, model.parameters())
     optimizer = instantiate(config.optimizer, params=trainable_params)
     lr_scheduler = instantiate(config.lr_scheduler, optimizer=optimizer)
+    optimizer_d = instantiate(config.optimizer_d, params=discriminator.parameters())
+    lr_scheduler_d = instantiate(config.lr_scheduler, optimizer=optimizer_d)
 
     # epoch_len = number of iterations for iteration-based training
     # epoch_len = None or len(dataloader) for epoch-based training
@@ -66,6 +74,10 @@ def main(config):
         epoch_len=epoch_len,
         logger=logger,
         writer=writer,
+        discriminator=discriminator,
+        optimizer_d=optimizer_d,
+        lr_scheduler_d=lr_scheduler_d,
+        mel_transform=mel_transform,
         batch_transforms=batch_transforms,
         skip_oom=config.trainer.get("skip_oom", True),
     )
