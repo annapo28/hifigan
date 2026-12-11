@@ -1,4 +1,9 @@
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
 import torch
+from torch.nn import functional as F
 
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
@@ -87,6 +92,10 @@ class Trainer(BaseTrainer):
             mode (str): train or inference. Defines which logging
                 rules to apply.
         """
+        if mode != "train":
+            self._log_utterances(mode)
+            return
+
         sample_rate = self.mel_transform.mel_spectrogram.sample_rate
         self.writer.add_audio("audio", batch["audio"][0], sample_rate=sample_rate)
         self.writer.add_audio(
@@ -96,3 +105,46 @@ class Trainer(BaseTrainer):
             "mel_target", batch["mel_target"][0].detach().cpu().numpy()
         )
         self.writer.add_image("mel_pred", batch["mel_pred"][0].detach().cpu().numpy())
+
+    @torch.no_grad()
+    def _log_utterances(self, mode):
+        dataset = self.evaluation_dataloaders[mode].dataset
+        sample_rate = self.mel_transform.mel_spectrogram.sample_rate
+        hop_length = self.mel_transform.mel_spectrogram.hop_length
+        for record in dataset._index[:3]:
+            name = Path(record["path"]).stem
+            audio = dataset.load_audio(record["path"]).to(self.device)
+            padded = F.pad(audio, (0, (-audio.shape[-1]) % hop_length))
+            mel = self.mel_transform(padded)[..., : padded.shape[-1] // hop_length]
+            prediction = self.model(mel)["audio_pred"][0]
+            prediction = prediction[..., : audio.shape[-1]]
+
+            for label, waveform in (("target", audio), ("prediction", prediction)):
+                self.writer.add_audio(
+                    f"{name}/{label}", waveform, sample_rate=sample_rate
+                )
+
+            fig, axes = plt.subplots(2, 2, figsize=(12, 6))
+            try:
+                for row, (label, waveform) in enumerate(
+                    (("target", audio), ("prediction", prediction))
+                ):
+                    values = waveform.squeeze(0).cpu().numpy()
+                    axes[row, 0].plot(np.arange(len(values)) / sample_rate, values)
+                    axes[row, 0].set(title=label, xlabel="Time (s)", ylim=(-1, 1))
+                    axes[row, 1].imshow(
+                        self.mel_transform(waveform)[0].cpu().numpy(),
+                        origin="lower",
+                        aspect="auto",
+                        vmin=-11.5129251,
+                        vmax=3,
+                        extent=(0, len(values) / sample_rate, 0, mel.shape[-2]),
+                    )
+                    axes[row, 1].set(xlabel="Time (s)", ylabel="Mel bin")
+                fig.tight_layout()
+                fig.canvas.draw()
+                self.writer.add_image(
+                    f"{name}/comparison", np.asarray(fig.canvas.buffer_rgba()).copy()
+                )
+            finally:
+                plt.close(fig)
