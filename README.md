@@ -1,6 +1,6 @@
 # HiFi-GAN
 
-[HiFi-GAN](https://arxiv.org/abs/2010.05646) trained on LJSpeech for [DLA HW3](https://github.com/markovka17/dla/tree/2026/hw3_nv). Full TTS uses pretrained Tacotron2 from SpeechBrain.
+[HiFi-GAN](https://arxiv.org/abs/2010.05646) trained on LJSpeech for [DLA HW3](https://github.com/markovka17/dla/tree/2026/hw3_nv). 
 
 [Report](https://forge.coreweave.com/wandb/anyapp2812/hifigan_hw/reports/-HiFi-GAN--VmlldzoxODQzNDQwMQ) 
 [Training logs](https://wandb.ai/anyapp2812/hifigan_hw/runs/a1n3wxpk) 
