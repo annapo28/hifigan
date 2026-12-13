@@ -2,7 +2,7 @@
 
 [HiFi-GAN](https://arxiv.org/abs/2010.05646) trained on LJSpeech for [DLA HW3](https://github.com/markovka17/dla/tree/2026/hw3_nv). 
 
-[Report](https://forge.coreweave.com/wandb/anyapp2812/hifigan_hw/reports/-HiFi-GAN--VmlldzoxODQzNDQwMQ) 
+[Report](https://forge.coreweave.com/wandb/anyapp2812/hifigan_hw/reports/HiFi-GAN--VmlldzoxODQzNDQwMQ?accessToken=k74pc039wstkd3cuui3yr8dqn3umbrc7pmmy3eu0vf18g9vu53scmjgcuu7xq2af) 
 [Training logs](https://wandb.ai/anyapp2812/hifigan_hw/runs/a1n3wxpk) 
 [Demo](demo.ipynb)
 
