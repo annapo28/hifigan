@@ -3,14 +3,10 @@ from torch import nn
 from torch.nn import functional as F
 from torch.nn.utils import spectral_norm, weight_norm
 
-# HiFi-GAN: https://arxiv.org/abs/2010.05646
-
 
 class ResBlock(nn.Module):
     def __init__(self, channels, kernel_size, dilations=(1, 3, 5)):
         super().__init__()
-        # Appendix A.1: "In the ResBlock of V1 and V2, 2 convolution layers
-        # and 1 residual connection are stacked 3 times."
         self.layers = nn.ModuleList(
             [
                 nn.ModuleList(
@@ -52,8 +48,6 @@ class Generator(nn.Module):
         self.input_conv = weight_norm(nn.Conv1d(n_mels, channels, 7, padding=3))
         self.upsamples = nn.ModuleList()
         self.resblocks = nn.ModuleList()
-        # Section 2.2: "Every transposed convolution is followed by a
-        # multi-receptive field fusion (MRF) module"
         for stride, kernel_size in ((8, 16), (8, 16), (2, 4), (2, 4)):
             self.upsamples.append(
                 weight_norm(
@@ -119,8 +113,6 @@ class PeriodDiscriminator(nn.Module):
 class MultiPeriodDiscriminator(nn.Module):
     def __init__(self):
         super().__init__()
-        # Section 2.3: "We set the periods to [2, 3, 5, 7, 11] to avoid
-        # overlaps as much as possible."
         self.discriminators = nn.ModuleList(
             [PeriodDiscriminator(period) for period in (2, 3, 5, 7, 11)]
         )
@@ -172,8 +164,6 @@ class ScaleDiscriminator(nn.Module):
 class MultiScaleDiscriminator(nn.Module):
     def __init__(self):
         super().__init__()
-        # Section 2.3: "Weight normalization is applied except for the first
-        # sub-discriminator, which operates on raw audio."
         self.discriminators = nn.ModuleList(
             [ScaleDiscriminator(use_spectral_norm=(i == 0)) for i in range(3)]
         )

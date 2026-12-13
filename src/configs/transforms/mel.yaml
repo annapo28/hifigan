@@ -1,0 +1,3 @@
+defaults:
+  - instance_transforms: mel
+  - _self_

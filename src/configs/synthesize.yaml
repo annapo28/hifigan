@@ -1,0 +1,15 @@
+defaults:
+  - datasets: custom_dir
+  - _self_
+
+text: null
+acoustic_model: speechbrain/tts-tacotron2-ljspeech
+acoustic_cache: saved/tacotron2
+max_decoder_steps: 4000
+calculate_mos: true
+
+inferencer:
+  device: auto
+  seed: 42
+  from_pretrained: saved/hifigan/model_best.pth
+  save_path: data/saved/synthesis

@@ -5,45 +5,24 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from src.metrics.tracker import MetricTracker
+from src.metrics import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
 
 
 class Trainer(BaseTrainer):
-    """
-    Trainer class. Defines the logic of batch logging and processing.
-    """
+    """Trainer class. Defines the logic of batch logging and processing."""
 
     def process_batch(self, batch, metrics: MetricTracker):
-        """
-        Run batch through the model, compute metrics, compute loss,
-        and do training step (during training stage).
-
-        Args:
-            batch (dict): dict-based batch containing the data from
-                the dataloader.
-            metrics (MetricTracker): MetricTracker object that computes
-                and aggregates the metrics. The metrics depend on the type of
-                the partition (train or inference).
-        Returns:
-            batch (dict): dict-based batch containing the data from
-                the dataloader (possibly transformed via batch transform),
-                model outputs, and losses.
-        """
+        """Process a batch and update the GAN during training."""
         batch = self.move_batch_to_device(batch)
-        batch = self.transform_batch(batch)  # transform batch on device -- faster
 
-        metric_funcs = self.metrics["inference"]
         if self.is_train:
-            metric_funcs = self.metrics["train"]
             self.optimizer.zero_grad()
             self.optimizer_d.zero_grad()
 
         outputs = self.model(**batch)
         batch.update(outputs)
 
-        # HiFi-GAN, Section 2.1: "The generator and discriminators are trained
-        # adversarially"
         real_outputs = self._discriminate(batch["audio"])
         fake_outputs = self._discriminate(batch["audio_pred"].detach())
         batch.update(self.criterion.discriminator(real_outputs, fake_outputs))
@@ -69,29 +48,16 @@ class Trainer(BaseTrainer):
         finally:
             self.discriminator.requires_grad_(True)
 
-        # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
             metrics.update(loss_name, batch[loss_name].item())
 
-        for met in metric_funcs:
-            metrics.update(met.name, met(**batch))
         return batch
 
     def _discriminate(self, audio):
         return [output for model in self.discriminator for output in model(audio)]
 
     def _log_batch(self, batch_idx, batch, mode="train"):
-        """
-        Log data from batch. Calls self.writer.add_* to log data
-        to the experiment tracker.
-
-        Args:
-            batch_idx (int): index of the current batch.
-            batch (dict): dict-based batch after going through
-                the 'process_batch' function.
-            mode (str): train or inference. Defines which logging
-                rules to apply.
-        """
+        """Log audio and spectrograms."""
         if mode != "train":
             self._log_utterances(mode)
             return
@@ -111,6 +77,7 @@ class Trainer(BaseTrainer):
         dataset = self.evaluation_dataloaders[mode].dataset
         sample_rate = self.mel_transform.mel_spectrogram.sample_rate
         hop_length = self.mel_transform.mel_spectrogram.hop_length
+
         for record in dataset._index[:3]:
             name = Path(record["path"]).stem
             audio = dataset.load_audio(record["path"]).to(self.device)
@@ -141,6 +108,7 @@ class Trainer(BaseTrainer):
                         extent=(0, len(values) / sample_rate, 0, mel.shape[-2]),
                     )
                     axes[row, 1].set(xlabel="Time (s)", ylabel="Mel bin")
+
                 fig.tight_layout()
                 fig.canvas.draw()
                 self.writer.add_image(

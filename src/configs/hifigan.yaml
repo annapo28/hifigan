@@ -1,46 +1,49 @@
 defaults:
-  - model: baseline
+  - model: hifigan
   - writer: wandb
-  - metrics: example
-  - datasets: example
-  - dataloader: example
-  - transforms: example
+  - datasets: ljspeech
+  - dataloader: audio
+  - transforms: mel
   - _self_
+
 optimizer:
   _target_: torch.optim.AdamW
   lr: 2e-4
   betas: [0.8, 0.99]
   weight_decay: 0.01
+
 optimizer_d: ${optimizer}
+
 lr_scheduler:
   _target_: torch.optim.lr_scheduler.ExponentialLR
   gamma: 0.999
+
 discriminator:
   mpd:
     _target_: src.model.MultiPeriodDiscriminator
   msd:
     _target_: src.model.MultiScaleDiscriminator
-metrics:
-  train: []
-  inference: []
+
 writer:
   project_name: "hifigan_hw"
   run_name: "hifigan"
   mode: "offline"
   loss_names: ["loss", "discriminator_loss", "adversarial_loss", "feature_matching_loss", "mel_loss"]
+
 loss_function:
   _target_: src.loss.HiFiGANLoss
+
 trainer:
   log_step: 50
   n_epochs: 100
   epoch_len: 500
-  device_tensors: ["audio", "mel"] # which tensors should be on device (ex. GPU)
+  device_tensors: ["audio", "mel"]
   skip_oom: false
-  resume_from: null # null or path to the checkpoint dir with *.pth and config.yaml
-  device: auto # device name or "auto"
-  override: False # if True, will override the previous run with the same name
-  monitor: "min val_mel_loss" # "off" or "max/min metric_name"
-  save_period: 5 # checkpoint each save_period epochs in addition to the best epoch
-  early_stop: ${trainer.n_epochs} # epochs for early stopping
+  resume_from: null
+  device: auto
+  override: False
+  monitor: "min val_mel_loss"
+  save_period: 5
+  early_stop: ${trainer.n_epochs}
   save_dir: "saved"
   seed: 1
