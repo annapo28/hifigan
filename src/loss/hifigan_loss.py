@@ -3,7 +3,7 @@ from torch.nn import functional as F
 
 
 class HiFiGANLoss(nn.Module):
-    def __init__(self, feature_matching_weight=2, mel_weight=45):
+    def __init__(self, feature_matching_weight, mel_weight):
         super().__init__()
         self.feature_matching_weight = feature_matching_weight
         self.mel_weight = mel_weight

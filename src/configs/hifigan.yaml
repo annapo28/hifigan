@@ -32,6 +32,8 @@ writer:
 
 loss_function:
   _target_: src.loss.HiFiGANLoss
+  feature_matching_weight: 2
+  mel_weight: 45
 
 trainer:
   log_step: 50

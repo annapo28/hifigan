@@ -43,7 +43,7 @@ class ResBlock(nn.Module):
 
 
 class Generator(nn.Module):
-    def __init__(self, n_mels=80, channels=512):
+    def __init__(self, n_mels, channels):
         super().__init__()
         self.input_conv = weight_norm(nn.Conv1d(n_mels, channels, 7, padding=3))
         self.upsamples = nn.ModuleList()
